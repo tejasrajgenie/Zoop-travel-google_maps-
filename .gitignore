@@ -1,0 +1,24 @@
+# Python virtualenv
+routing/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Environment files
+.env
+zoop-next/.env.local
+
+# Node modules & build
+zoop-next/node_modules/
+zoop-next/.next/
+
+# Generated map files
+route_map.html
+multimodal_map.html
+
+# IDE
+.vscode/
+.idea/
