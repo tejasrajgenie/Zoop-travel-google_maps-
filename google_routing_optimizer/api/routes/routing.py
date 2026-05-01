@@ -192,7 +192,7 @@ async def query_route(request: RouteQueryRequest):
 @router.post("/compare-modes", response_model=CompareModeResponse)
 async def compare_modes(request: CompareModeRequest):
     """Run routing for driving, transit, and walking concurrently and recommend best mode."""
-    modes = ["transit", "driving", "walking"]
+    modes = ["transit", "driving", "walking", "bicycling"]
 
     async def query_for_mode(mode: str) -> RouteQueryResponse:
         mode_request = RouteQueryRequest(
@@ -248,13 +248,14 @@ async def health():
 async def autocomplete(
     q: str = Query(..., min_length=2, description="Partial place name"),
     region: str = Query(None, description="ISO country code to bias results"),
+    session_token: str = Query(None, description="Places API session token for billing grouping"),
 ):
     """
     Returns up to 5 place name suggestions for the given partial query.
     Used to power as-you-type autocomplete on all place inputs.
     """
     try:
-        raw = await asyncio.to_thread(autocomplete_place, q, region or None)
+        raw = await asyncio.to_thread(autocomplete_place, q, region or None, session_token or None)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -654,84 +655,6 @@ async def trip_plan(request: TripPlanRequest):
             integration_hooks=seg_hooks,
         ))
 
-    # --- Generate embedded Folium map HTML ---
-    map_html = None
-    try:
-        import folium
-        from ...map_renderer import MODE_COLORS, _seconds_to_label, _meters_to_label, ALT_COLORS
-
-        first_geom = legs_out[0].geometry if legs_out else []
-        if first_geom:
-            start = first_geom[0]
-            fmap = folium.Map(location=start, zoom_start=12, tiles="CartoDB dark_matter")
-
-            mode_colors_map = {
-                "DRIVING": "#F4A261", "TRANSIT": "#00ADB5",
-                "WALKING": "#A8DADC", "BICYCLING": "#E9C46A",
-            }
-
-            for leg in legs_out:
-                color = mode_colors_map.get(leg.mode, "#00ADB5")
-                if leg.geometry:
-                    folium.PolyLine(
-                        leg.geometry, color=color, weight=6, opacity=0.9,
-                        tooltip=f"{leg.mode}: {leg.duration_label} / {leg.distance_label}",
-                        popup=folium.Popup(
-                            f"<b>{leg.from_name} → {leg.to_name}</b><br>"
-                            f"Mode: {leg.mode}<br>Depart: {leg.departure_time}<br>"
-                            f"Arrive: {leg.arrival_time}<br>Duration: {leg.duration_label}",
-                            max_width=250,
-                        ),
-                    ).add_to(fmap)
-                    # Midpoint time label
-                    mid = leg.geometry[len(leg.geometry) // 2]
-                    folium.Marker(
-                        location=mid,
-                        icon=folium.DivIcon(
-                            html=f'<div style="font-size:10px;color:{color};font-weight:bold;'
-                                 f'text-shadow:0 0 3px #000;white-space:nowrap;">'
-                                 f'{leg.duration_label}</div>',
-                            icon_size=(70, 20), icon_anchor=(35, 10),
-                        )
-                    ).add_to(fmap)
-
-            # Markers
-            all_coords = (
-                [(origin_lat, origin_lon)]
-                + [(g[0], g[1]) for g in stop_geocodes]
-                + [(dest_lat, dest_lon)]
-            )
-            marker_colors = ["green"] + ["orange"] * len(stop_geocodes) + ["red"]
-            marker_icons = ["play"] + ["pause"] * len(stop_geocodes) + ["flag-checkered"]
-            for idx, (coord, col, icon) in enumerate(zip(all_coords, marker_colors, marker_icons)):
-                folium.Marker(
-                    location=coord,
-                    popup=folium.Popup(stop_names[idx], max_width=200),
-                    icon=folium.Icon(color=col, icon=icon, prefix="fa"),
-                ).add_to(fmap)
-
-            # Summary overlay
-            total_dur = _seconds_to_label(raw["total_duration_seconds"])
-            total_dist = _meters_to_label(raw["total_distance_meters"])
-            arr_label = _fmt_time(raw["segments"][-1].get("arrival_time", ""))
-            fmap.get_root().html.add_child(folium.Element(f"""
-            <div style='position:fixed;top:10px;right:10px;z-index:9999;background:#1a1a2e;
-                        color:#eee;padding:12px 16px;border-radius:8px;font-family:monospace;
-                        font-size:13px;border:1px solid #444;min-width:190px;'>
-                <b style='color:#00ADB5'>Trip Plan</b><br>
-                From: {request.origin}<br>
-                To: {request.destination}<br>
-                Depart: {departure.strftime('%H:%M, %d %b')}<br>
-                Arrive: {arr_label}<br>
-                Duration: <b>{total_dur}</b><br>
-                Distance: <b>{total_dist}</b>
-            </div>
-            """))
-
-            map_html = fmap._repr_html_()
-    except Exception:
-        map_html = None
-
     last_seg = raw["segments"][-1]
     arrival_iso = last_seg.get("arrival_time", departure.isoformat())
 
@@ -751,5 +674,4 @@ async def trip_plan(request: TripPlanRequest):
         legs=legs_out,
         full_geometry=full_geometry,
         modes_used=list(dict.fromkeys(leg.mode for leg in legs_out)),
-        map_html=map_html,
     )

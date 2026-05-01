@@ -220,4 +220,3 @@ class TripPlanResponse(BaseModel):
     legs: list[LegDescription]
     full_geometry: list[list[float]]
     modes_used: list[str]
-    map_html: Optional[str] = None  # inline Folium HTML for embedding

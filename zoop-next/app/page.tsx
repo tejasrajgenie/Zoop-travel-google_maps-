@@ -34,6 +34,15 @@ export default function Home() {
   // Ref always holds latest compareData — lets handleSelectMode avoid stale closures
   const compareDataRef = useRef<CompareModeResponse | null>(null);
 
+  // ── Fetch with AbortController timeout ──────────────────────
+  function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 20000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    return fetch(url, { ...options, signal: controller.signal }).finally(() =>
+      clearTimeout(timer)
+    );
+  }
+
   // ── Plan a trip ──────────────────────────────────────────────
   const handlePlan = useCallback(async (formData: PlanFormData) => {
     setError(null);
@@ -45,16 +54,20 @@ export default function Home() {
     setRawDepartureTime(formData.departure_time ?? "");
     setPlanAvoid(formData.avoid ?? []);
     try {
-      const res  = await fetch("/api/plan", {
+      const res  = await fetchWithTimeout("/api/plan", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify(formData),
-      });
+      }, 20000);
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error ?? data.detail ?? "Routing failed.");
       setPlanData(data);
     } catch (e) {
-      setError((e as Error).message);
+      if ((e as Error).name === "AbortError") {
+        setError("Request timed out. The server took too long to respond.");
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
       setIsPlanning(false);
     }
@@ -63,6 +76,7 @@ export default function Home() {
   // ── Compare modes for a specific leg ────────────────────────
   const handleCompareLeg = useCallback(async (legIndex: number) => {
     if (!planData) return;
+    setError(null);
 
     // Toggle: clicking the same leg again closes the panel
     if (activeLegIndex === legIndex && compareData) {
@@ -92,11 +106,11 @@ export default function Home() {
       };
       if (rawDepartureTime) comparePayload.departure_time = rawDepartureTime;
 
-      const res  = await fetch("/api/compare", {
+      const res  = await fetchWithTimeout("/api/compare", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify(comparePayload),
-      });
+      }, 15000);
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error ?? data.detail ?? "Compare failed.");
 
@@ -121,7 +135,11 @@ export default function Home() {
         }));
       }
     } catch (e) {
-      setError((e as Error).message);
+      if ((e as Error).name === "AbortError") {
+        setError("Request timed out. The server took too long to respond.");
+      } else {
+        setError((e as Error).message);
+      }
       setActiveLegIndex(null);
     } finally {
       setIsComparing(false);

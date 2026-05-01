@@ -17,11 +17,14 @@ export default function PlaceInput({ value, onChange, placeholder, pin, id }: Pl
   const [isOpen, setIsOpen]     = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  const sessionToken = useRef<string | null>(null);
 
   const fetchSuggestions = useCallback(async (q: string) => {
     if (q.length < 2) { setItems([]); setIsOpen(false); return; }
     try {
-      const res  = await fetch(`/api/autocomplete?q=${encodeURIComponent(q)}`);
+      const params = new URLSearchParams({ q: encodeURIComponent(q) });
+      if (sessionToken.current) params.set("session_token", sessionToken.current);
+      const res  = await fetch(`/api/autocomplete?${params}`);
       const data: AutocompleteItem[] = await res.json();
       setItems(data);
       setIsOpen(data.length > 0);
@@ -43,6 +46,7 @@ export default function PlaceInput({ value, onChange, placeholder, pin, id }: Pl
     onChange(item.description);
     setIsOpen(false);
     setItems([]);
+    sessionToken.current = null;
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -67,6 +71,7 @@ export default function PlaceInput({ value, onChange, placeholder, pin, id }: Pl
           type="text"
           value={value}
           onChange={handleChange}
+          onFocus={() => { if (!sessionToken.current) sessionToken.current = crypto.randomUUID(); }}
           onBlur={() => setTimeout(() => setIsOpen(false), 180)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}

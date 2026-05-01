@@ -1,6 +1,6 @@
 import googlemaps
 import datetime as dt
-from datetime import datetime
+from datetime import datetime, timezone
 import polyline as polyline_lib
 from .config import GOOGLE_MAPS_API_KEY, DEFAULT_REGION
 
@@ -51,13 +51,15 @@ def _decode_leg_geometry(leg):
     return geom
 
 
-def _parse_leg(leg, departure_time: datetime, mode: str) -> dict:
+def _parse_leg(leg, departure_time: datetime, mode: str,
+               traffic_model: str = "best_guess") -> dict:
     """
     Parse a single leg from a multi-waypoint Directions response.
     Computes arrival_time by adding duration to departure_time.
     """
     distance  = leg["distance"]["value"]
-    duration  = leg["duration"]["value"]
+    duration_in_traffic = leg.get("duration_in_traffic", {}).get("value")
+    duration = duration_in_traffic if (duration_in_traffic and traffic_model != "best_guess") else leg["duration"]["value"]
     arrival   = departure_time + dt.timedelta(seconds=duration)
 
     return {
@@ -104,7 +106,7 @@ def get_route_segment(start_coord, end_coord, mode="transit", departure_time=Non
     if not gmaps:
         raise ValueError("Google Maps API Client is not initialized.")
     if departure_time is None:
-        departure_time = datetime.now()
+        departure_time = datetime.now(tz=timezone.utc)
 
     kwargs = dict(mode=mode, departure_time=departure_time,
                   region=DEFAULT_REGION, alternatives=alternatives)
@@ -161,7 +163,7 @@ def _build_single_call(waypoints, start_departure_time, stop_durations_seconds,
     combined_geometry = []
 
     for i, leg in enumerate(best_raw["legs"]):
-        seg = _parse_leg(leg, current_time, mode)
+        seg = _parse_leg(leg, current_time, mode, traffic_model)
         seg["segment_index"] = i
         seg["start_coord"]   = waypoints[i]
         seg["end_coord"]     = waypoints[i + 1]
@@ -197,7 +199,7 @@ def _build_single_call(waypoints, start_departure_time, stop_durations_seconds,
                 alt_dur  = 0
                 alt_dep  = start_departure_time
                 for aleg in alt_raw["legs"]:
-                    ap = _parse_leg(aleg, alt_dep, mode)
+                    ap = _parse_leg(aleg, alt_dep, mode, traffic_model)
                     alt_dist += ap["distance_meters"]
                     alt_dur  += ap["duration_seconds"]
                     alt_steps.extend(ap["steps"])
@@ -308,7 +310,7 @@ def build_multi_stop_route(waypoints, start_departure_time=None,
         raise ValueError("Google Maps API Client is not initialized.")
 
     if start_departure_time is None:
-        start_departure_time = datetime.now()
+        start_departure_time = datetime.now(tz=timezone.utc)
     if stop_durations_seconds is None:
         stop_durations_seconds = [0] * max(0, len(waypoints) - 2)
 
@@ -355,7 +357,7 @@ def optimize_waypoints(origin, destination, waypoints, mode="driving",
     if not gmaps:
         raise ValueError("Google Maps API Client is not initialized.")
     if departure_time is None:
-        departure_time = datetime.now()
+        departure_time = datetime.now(tz=timezone.utc)
 
     wp_strings = [f"{lat},{lon}" for lat, lon in waypoints]
     kwargs = dict(
@@ -393,7 +395,7 @@ def get_distance_matrix(origins, destinations, mode="driving",
     if not gmaps:
         raise ValueError("Google Maps API Client is not initialized.")
     if departure_time is None:
-        departure_time = datetime.now()
+        departure_time = datetime.now(tz=timezone.utc)
 
     origin_strings = [f"{lat},{lon}" for lat, lon in origins]
     dest_strings   = [f"{lat},{lon}" for lat, lon in destinations]

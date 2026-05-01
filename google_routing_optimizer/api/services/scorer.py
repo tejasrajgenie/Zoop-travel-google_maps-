@@ -37,11 +37,11 @@ def score_and_rank_routes(routes: list[dict]) -> list[dict]:
         # Invert: shorter = higher score
         norm_dur = (
             (max_dur - route["total_duration_seconds"]) / (max_dur - min_dur)
-            if max_dur != min_dur else 0.5
+            if max_dur != min_dur else 1.0
         )
         norm_dist = (
             (max_dist - route["total_distance_meters"]) / (max_dist - min_dist)
-            if max_dist != min_dist else 0.5
+            if max_dist != min_dist else 1.0
         )
         score = DURATION_WEIGHT * norm_dur + DISTANCE_WEIGHT * norm_dist
         route["score"] = round(score, 4)

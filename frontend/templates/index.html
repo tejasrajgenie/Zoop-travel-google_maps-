@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Zoop Route Planner</title>
+
+  <!-- Google Maps JS API — Places + Maps -->
+  <script defer
+    src="https://maps.googleapis.com/maps/api/js?key={{ gmaps_key }}&libraries=places&callback=initMap">
+  </script>
+
+  <style>
+  /* ─── Reset ─── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:        #0b0b18;
+    --panel:     #12121f;
+    --border:    #1e1e38;
+    --accent:    #00ADB5;
+    --accent2:   #00d4de;
+    --text:      #e0e0e0;
+    --muted:     #666;
+    --driving:   #F4A261;
+    --transit:   #00ADB5;
+    --walking:   #A8DADC;
+    --bicycling: #E9C46A;
+    --danger:    #ff6b6b;
+    --success:   #51cf66;
+  }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+
+  /* ─── Layout ─── */
+  .app { display: flex; height: 100vh; }
+
+  .sidebar {
+    width: 400px; min-width: 380px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+
+  /* ─── Header ─── */
+  .header {
+    padding: 16px 20px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+    flex-shrink: 0;
+  }
+  .logo { width: 32px; height: 32px; background: var(--accent); border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
+  .header-text h1 { font-size: 17px; font-weight: 700; color: var(--accent); }
+  .header-text p  { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+  /* ─── Scroll area ─── */
+  .form-scroll { flex: 1; overflow-y: auto; padding: 16px 20px 20px; }
+  .form-scroll::-webkit-scrollbar { width: 4px; }
+  .form-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ─── Form elements ─── */
+  .fg { margin-bottom: 12px; position: relative; }
+  .fg label { display: block; font-size: 10px; font-weight: 700; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .7px; margin-bottom: 5px; }
+
+  .place-wrap { position: relative; }
+  .place-wrap .pin {
+    position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    font-size: 14px; pointer-events: none; z-index: 1;
+  }
+  input[type=text], input[type=datetime-local], select {
+    width: 100%; background: #0d0d1e; border: 1px solid var(--border);
+    border-radius: 7px; color: var(--text); padding: 9px 11px 9px 32px;
+    font-size: 13px; outline: none; transition: border-color .18s;
+  }
+  input[type=datetime-local], select { padding-left: 11px; }
+  input:focus, select:focus { border-color: var(--accent); }
+  input::placeholder { color: #333; }
+
+  /* ─── Autocomplete dropdown ─── */
+  .ac-dropdown {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 9999;
+    background: #16162a; border: 1px solid var(--border); border-radius: 7px;
+    overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    display: none;
+  }
+  .ac-item {
+    padding: 9px 13px; cursor: pointer; display: flex; flex-direction: column; gap: 1px;
+    transition: background .12s;
+  }
+  .ac-item:hover, .ac-item.active { background: rgba(0,173,181,.12); }
+  .ac-main  { font-size: 13px; color: var(--text); }
+  .ac-sub   { font-size: 11px; color: var(--muted); }
+
+  /* ─── Stops ─── */
+  .stops-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .stops-hdr label { margin: 0; font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .7px; }
+  .btn-add { background: none; border: 1px dashed var(--accent); color: var(--accent);
+    border-radius: 5px; padding: 3px 9px; font-size: 11px; cursor: pointer; transition: background .15s; }
+  .btn-add:hover { background: rgba(0,173,181,.1); }
+
+  .stop-row { display: flex; gap: 7px; align-items: flex-start; margin-bottom: 8px; }
+  .stop-row .place-wrap { flex: 1; }
+  .stop-dwell { width: 82px !important; flex-shrink: 0; padding: 9px 8px !important; font-size: 12px !important; }
+  .btn-rm { background: none; border: none; color: #444; font-size: 20px;
+    cursor: pointer; line-height: 1; padding: 6px 2px; transition: color .15s; flex-shrink: 0; }
+  .btn-rm:hover { color: var(--danger); }
+
+  /* ─── Row grid ─── */
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .row2 .fg { margin: 0; }
+
+  /* ─── Avoid chips ─── */
+  .avoid-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .avoid-chip { display: flex; align-items: center; gap: 5px; font-size: 12px; color: #aaa;
+    background: #0d0d1e; border: 1px solid var(--border); border-radius: 20px;
+    padding: 4px 11px; cursor: pointer; transition: all .15s; user-select: none; }
+  .avoid-chip input { display: none; }
+  .avoid-chip:has(input:checked) { border-color: var(--accent); color: var(--accent); background: rgba(0,173,181,.08); }
+
+  /* ─── Plan button ─── */
+  .btn-plan {
+    width: 100%; background: var(--accent); color: #0b0b18;
+    border: none; border-radius: 8px; padding: 11px;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    transition: background .18s, opacity .18s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .btn-plan:hover:not(:disabled) { background: var(--accent2); }
+  .btn-plan:disabled { opacity: .5; cursor: not-allowed; }
+
+  /* ─── Compare button ─── */
+  .btn-compare {
+    width: 100%; margin-top: 8px; background: transparent;
+    border: 1px solid var(--border); color: #aaa;
+    border-radius: 8px; padding: 9px;
+    font-size: 13px; cursor: pointer;
+    transition: all .18s;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+  }
+  .btn-compare:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .btn-compare:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ─── Spinner ─── */
+  .spin {
+    width: 16px; height: 16px; border: 2px solid rgba(0,0,0,.3);
+    border-top-color: #0b0b18; border-radius: 50%;
+    animation: spin .6s linear infinite; display: none;
+  }
+  .spin-dark { border-color: rgba(255,255,255,.15); border-top-color: var(--accent); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ─── Error ─── */
+  .err { background: rgba(255,107,107,.08); border: 1px solid var(--danger);
+    border-radius: 6px; padding: 9px 13px; font-size: 12px; color: var(--danger);
+    margin-top: 10px; display: none; }
+
+  /* ─── Map ─── */
+  #gmap { flex: 1; width: 100%; min-height: 0; }
+  .map-placeholder {
+    flex: 1; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 12px; color: #222; font-size: 13px;
+  }
+  .map-placeholder svg { opacity: .25; }
+
+  /* ─── Compare panel ─── */
+  #compare-panel {
+    background: var(--panel); border-top: 1px solid var(--border);
+    padding: 14px 20px; display: none; flex-shrink: 0;
+  }
+  .compare-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .compare-hdr h3 { font-size: 13px; font-weight: 700; color: var(--accent); }
+  .compare-hdr .close-btn { background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; }
+  .compare-cards { display: flex; gap: 10px; }
+  .cmp-card {
+    flex: 1; background: #0d0d1e; border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 14px; position: relative;
+    transition: border-color .2s;
+  }
+  .cmp-card.recommended { border-color: var(--accent); }
+  .cmp-rec-badge {
+    position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
+    background: var(--accent); color: #0b0b18; font-size: 10px; font-weight: 700;
+    padding: 2px 10px; border-radius: 10px; white-space: nowrap;
+  }
+  .cmp-mode { font-size: 12px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .5px; margin-bottom: 6px; }
+  .cmp-mode.DRIVING   { color: var(--driving); }
+  .cmp-mode.TRANSIT   { color: var(--transit); }
+  .cmp-mode.WALKING   { color: var(--walking); }
+  .cmp-dur  { font-size: 20px; font-weight: 700; color: var(--text); }
+  .cmp-dist { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .cmp-score { font-size: 11px; color: #444; margin-top: 4px; }
+  .cmp-hint  { font-size: 10px; color: #333; margin-top: 6px; }
+  .cmp-card  { cursor: pointer; transition: all .2s; }
+  .cmp-card:hover { border-color: #3a3a6a; }
+  .cmp-card.selected { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent); }
+  .cmp-spin { display: flex; align-items: center; justify-content: center; padding: 20px; }
+
+  /* ─── Timeline panel ─── */
+  #timeline-panel {
+    background: var(--panel); border-top: 1px solid var(--border);
+    display: none; flex-shrink: 0; overflow: hidden;
+  }
+  .timeline-hdr {
+    padding: 10px 20px 8px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;
+  }
+  .timeline-hdr h3 { font-size: 13px; font-weight: 700; color: var(--accent); }
+  .timeline-meta  { font-size: 11px; color: var(--muted); }
+
+  .timeline-scroll { overflow-x: auto; overflow-y: hidden; padding: 14px 20px 16px; display: flex; gap: 0; }
+  .timeline-scroll::-webkit-scrollbar { height: 4px; }
+  .timeline-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ─── Node ─── */
+  .tl-node {
+    display: flex; flex-direction: column; align-items: center;
+    position: relative; flex-shrink: 0;
+  }
+  .tl-dot {
+    width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--accent);
+    background: var(--bg); z-index: 1; flex-shrink: 0;
+  }
+  .tl-dot.start  { border-color: var(--success); background: var(--success); }
+  .tl-dot.end    { border-color: var(--danger);  background: var(--danger); }
+  .tl-dot.stop   { border-color: var(--driving); }
+
+  .tl-label { font-size: 11px; color: var(--text); text-align: center;
+    max-width: 110px; word-wrap: break-word; margin-top: 5px; }
+  .tl-time  { font-size: 10px; color: var(--muted); margin-top: 2px; text-align: center; }
+
+  /* ─── Connector ─── */
+  .tl-connector {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: flex-start; padding-top: 0; flex-shrink: 0;
+    min-width: 140px; max-width: 200px;
+  }
+  .tl-line-wrap { display: flex; align-items: center; width: 100%; position: relative; margin-top: 5px; }
+  .tl-line { flex: 1; height: 3px; border-radius: 2px; }
+  .tl-arrow { color: #333; font-size: 12px; margin: 0 3px; }
+
+  .tl-leg-info { text-align: center; margin-top: 6px; }
+  .tl-mode-badge {
+    display: inline-block; padding: 2px 9px; border-radius: 12px;
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 3px;
+  }
+  .tl-mode-badge.DRIVING   { background: rgba(244,162,97,.15);  color: var(--driving); }
+  .tl-mode-badge.TRANSIT   { background: rgba(0,173,181,.15);   color: var(--transit); }
+  .tl-mode-badge.WALKING   { background: rgba(168,218,220,.15); color: var(--walking); }
+  .tl-mode-badge.BICYCLING { background: rgba(233,196,106,.15); color: var(--bicycling); }
+
+  .tl-dur   { font-size: 11px; color: var(--text); font-weight: 600; }
+  .tl-dist  { font-size: 10px; color: var(--muted); }
+  .tl-lines { font-size: 10px; color: var(--accent); margin-top: 2px; }
+
+  .tl-steps-toggle { font-size: 10px; color: #444; cursor: pointer; margin-top: 3px; transition: color .15s; }
+  .tl-steps-toggle:hover { color: var(--accent); }
+
+  /* ─── Per-leg compare button ─── */
+  .btn-leg-compare {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: none; border: 1px solid #2a2a45; color: #555;
+    border-radius: 12px; padding: 3px 9px; font-size: 10px;
+    cursor: pointer; margin-top: 5px; transition: all .15s;
+    white-space: nowrap;
+  }
+  .btn-leg-compare:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-leg-compare.active { border-color: var(--accent); color: var(--accent); background: rgba(0,173,181,.08); }
+  .tl-compare-active-badge {
+    display: inline-block; font-size: 9px; background: var(--accent);
+    color: #0b0b18; border-radius: 8px; padding: 1px 6px;
+    font-weight: 700; margin-left: 4px; vertical-align: middle;
+  }
+  .tl-steps-drawer {
+    display: none; position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+    background: #16162a; border: 1px solid var(--border); border-radius: 7px;
+    padding: 10px 12px; min-width: 220px; max-height: 180px; overflow-y: auto;
+    z-index: 100; box-shadow: 0 8px 24px rgba(0,0,0,.5); margin-top: 6px;
+  }
+  .tl-step { font-size: 11px; color: #aaa; padding: 3px 0; border-bottom: 1px solid #1a1a2e; }
+  .tl-step:last-child { border: none; }
+
+  /* ─── Hooks bar ─── */
+  .hooks-bar { padding: 8px 20px 12px; display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); }
+  .hook-chip {
+    display: flex; align-items: center; gap: 5px;
+    background: #0d0d1e; border: 1px solid var(--border);
+    border-radius: 14px; padding: 4px 11px; font-size: 11px; color: #aaa;
+  }
+  .hook-chip .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .dot-esim      { background: #F4A261; }
+  .dot-transport { background: var(--accent); }
+  .dot-hotel     { background: #A8DADC; }
+  .dot-act       { background: #E9C46A; }
+  </style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ══════════════ SIDEBAR ══════════════ -->
+  <div class="sidebar">
+    <div class="header">
+      <div class="logo">🗺</div>
+      <div class="header-text">
+        <h1>Zoop Route Planner</h1>
+        <p>Powered by Google Maps API</p>
+      </div>
+    </div>
+
+    <div class="form-scroll">
+
+      <!-- Origin -->
+      <div class="fg">
+        <label>Origin</label>
+        <div class="place-wrap" id="origin-wrap">
+          <span class="pin">🟢</span>
+          <input id="origin" type="text" placeholder="e.g. Riyadh, Saudi Arabia" autocomplete="off"/>
+          <div class="ac-dropdown" id="ac-origin"></div>
+        </div>
+      </div>
+
+      <!-- Stops -->
+      <div class="fg">
+        <div class="stops-hdr">
+          <label>Stops (optional)</label>
+          <button class="btn-add" onclick="addStop()">+ Add Stop</button>
+        </div>
+        <div id="stops-container"></div>
+      </div>
+
+      <!-- Destination -->
+      <div class="fg">
+        <label>Destination</label>
+        <div class="place-wrap" id="dest-wrap">
+          <span class="pin">🔴</span>
+          <input id="destination" type="text" placeholder="e.g. King Khalid Airport" autocomplete="off"/>
+          <div class="ac-dropdown" id="ac-destination"></div>
+        </div>
+      </div>
+
+      <!-- Mode + Traffic -->
+      <div class="row2">
+        <div class="fg">
+          <label>Mode</label>
+          <select id="mode">
+            <option value="transit">Transit</option>
+            <option value="driving">Driving</option>
+            <option value="walking">Walking</option>
+            <option value="bicycling">Bicycling</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label>Traffic Model</label>
+          <select id="traffic_model">
+            <option value="best_guess">Best Guess</option>
+            <option value="pessimistic">Pessimistic</option>
+            <option value="optimistic">Optimistic</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Departure -->
+      <div class="fg">
+        <label>Departure Time (optional)</label>
+        <input id="departure_time" type="datetime-local"/>
+      </div>
+
+      <!-- Avoid -->
+      <div class="fg">
+        <label>Avoid</label>
+        <div class="avoid-row">
+          <label class="avoid-chip"><input type="checkbox" value="tolls"> Tolls</label>
+          <label class="avoid-chip"><input type="checkbox" value="highways"> Highways</label>
+          <label class="avoid-chip"><input type="checkbox" value="ferries"> Ferries</label>
+        </div>
+      </div>
+
+      <!-- Plan -->
+      <button class="btn-plan" id="plan-btn" onclick="planTrip()">
+        <span id="btn-label">Plan Trip</span>
+        <div class="spin" id="plan-spin"></div>
+      </button>
+
+      <!-- Compare hint — shown after plan -->
+      <div id="compare-hint" style="display:none;font-size:11px;color:var(--muted);text-align:center;margin-top:8px;padding:6px;border:1px dashed #2a2a45;border-radius:6px;">
+        ⇄ Click <b style="color:#aaa">Compare</b> on any leg in the timeline to compare modes for that leg
+      </div>
+
+      <div class="err" id="err-box"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════ MAIN ══════════════ -->
+  <div class="main">
+
+    <!-- Map -->
+    <div id="gmap">
+      <div class="map-placeholder" id="map-placeholder">
+        <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">
+          <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+          <circle cx="12" cy="9" r="2.5"/>
+        </svg>
+        Enter a trip to see the route
+      </div>
+    </div>
+
+    <!-- Compare panel -->
+    <div id="compare-panel">
+      <div class="compare-hdr">
+        <div>
+          <h3 id="compare-panel-title">Leg Comparison</h3>
+          <div id="compare-panel-sub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
+        </div>
+        <button class="close-btn" onclick="closeCompare()">×</button>
+      </div>
+      <div id="compare-cards" class="compare-cards">
+        <div class="cmp-spin"><div class="spin spin-dark" style="display:block;width:24px;height:24px;border-width:3px"></div></div>
+      </div>
+    </div>
+
+    <!-- Timeline panel -->
+    <div id="timeline-panel">
+      <div class="timeline-hdr">
+        <h3 id="tl-title">Itinerary</h3>
+        <div class="timeline-meta" id="tl-meta"></div>
+      </div>
+      <div class="timeline-scroll" id="tl-scroll"></div>
+      <div class="hooks-bar" id="hooks-bar"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────
+let map, markers = [], polylines = [], stopCount = 0;
+let lastPlanData = null;
+let lastCompareData = null;
+let activeMode      = null;
+let activeLegIndex  = null;  // which leg is currently being compared
+
+// Mode → Google Maps travel mode string
+const GM_MODE = { transit:'TRANSIT', driving:'DRIVING', walking:'WALKING', bicycling:'BICYCLING' };
+const MODE_COLOR = { DRIVING:'#F4A261', TRANSIT:'#00ADB5', WALKING:'#A8DADC', BICYCLING:'#E9C46A' };
+
+// ── Google Maps init ──────────────────────────────────────────
+function initMap() {
+  map = new google.maps.Map(document.getElementById('gmap'), {
+    center: { lat: 24.7136, lng: 46.6753 }, // Riyadh default
+    zoom: 6,
+    mapTypeId: 'roadmap',
+    styles: darkMapStyle(),
+    disableDefaultUI: false,
+    zoomControl: true,
+    streetViewControl: false,
+    mapTypeControl: false,
+    fullscreenControl: true,
+  });
+  document.getElementById('map-placeholder').style.display = 'none';
+}
+
+// ── Autocomplete ──────────────────────────────────────────────
+let acTimers = {};
+
+function setupAC(inputId, dropdownId) {
+  const inp = document.getElementById(inputId);
+  const drop = document.getElementById(dropdownId);
+
+  inp.addEventListener('input', () => {
+    clearTimeout(acTimers[inputId]);
+    const q = inp.value.trim();
+    if (q.length < 2) { drop.style.display = 'none'; return; }
+    acTimers[inputId] = setTimeout(() => fetchAC(q, inp, drop), 280);
+  });
+
+  inp.addEventListener('blur', () => setTimeout(() => { drop.style.display = 'none'; }, 180));
+  inp.addEventListener('keydown', e => handleACKey(e, drop, inp));
+}
+
+async function fetchAC(q, inp, drop) {
+  try {
+    const res = await fetch(`/autocomplete?q=${encodeURIComponent(q)}`);
+    const items = await res.json();
+    if (!items.length) { drop.style.display = 'none'; return; }
+    drop.innerHTML = items.map((it, i) =>
+      `<div class="ac-item" data-val="${esc(it.description)}" onmousedown="pickAC(this, event)">
+        <span class="ac-main">${esc(it.main_text)}</span>
+        <span class="ac-sub">${esc(it.secondary_text)}</span>
+      </div>`
+    ).join('');
+    drop.style.display = 'block';
+  } catch {}
+}
+
+function pickAC(el, e) {
+  e.preventDefault();
+  const wrap = el.closest('.place-wrap');
+  wrap.querySelector('input').value = el.dataset.val;
+  el.closest('.ac-dropdown').style.display = 'none';
+}
+
+function handleACKey(e, drop, inp) {
+  const items = drop.querySelectorAll('.ac-item');
+  const active = drop.querySelector('.ac-item.active');
+  let idx = active ? Array.from(items).indexOf(active) : -1;
+  if (e.key === 'ArrowDown')  { e.preventDefault(); setAC(items, Math.min(idx+1, items.length-1)); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); setAC(items, Math.max(idx-1, 0)); }
+  else if (e.key === 'Enter' && active) { inp.value = active.dataset.val; drop.style.display = 'none'; }
+  else if (e.key === 'Escape') { drop.style.display = 'none'; }
+}
+function setAC(items, idx) { items.forEach((it,i) => it.classList.toggle('active', i===idx)); }
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// Init autocomplete on main inputs
+setupAC('origin', 'ac-origin');
+setupAC('destination', 'ac-destination');
+
+// ── Stops ─────────────────────────────────────────────────────
+function addStop() {
+  stopCount++;
+  const id = stopCount;
+  const c = document.getElementById('stops-container');
+  const row = document.createElement('div');
+  row.className = 'stop-row'; row.id = `sr-${id}`;
+  row.innerHTML = `
+    <div class="place-wrap" style="flex:1;position:relative;">
+      <span class="pin">🟠</span>
+      <input id="stop-${id}" type="text" class="stop-name" placeholder="Stop name" autocomplete="off"/>
+      <div class="ac-dropdown" id="ac-stop-${id}"></div>
+    </div>
+    <input type="number" class="stop-dwell" placeholder="Dwell(s)" min="0" value="0" title="Seconds to stay here"/>
+    <button class="btn-rm" onclick="rmStop(${id})">×</button>
+  `;
+  c.appendChild(row);
+  setupAC(`stop-${id}`, `ac-stop-${id}`);
+}
+
+function rmStop(id) {
+  const r = document.getElementById(`sr-${id}`);
+  if (r) r.remove();
+}
+
+function getStops() {
+  return Array.from(document.querySelectorAll('.stop-row')).map(r => ({
+    name: r.querySelector('.stop-name').value.trim(),
+    dwell_seconds: parseInt(r.querySelector('.stop-dwell').value) || 0,
+  })).filter(s => s.name);
+}
+
+function getAvoid() {
+  return Array.from(document.querySelectorAll('.avoid-chip input:checked')).map(el => el.value);
+}
+
+// ── Plan Trip ─────────────────────────────────────────────────
+async function planTrip() {
+  clearErr();
+  const origin = document.getElementById('origin').value.trim();
+  const dest   = document.getElementById('destination').value.trim();
+  if (!origin || !dest) { showErr('Please enter origin and destination.'); return; }
+
+  setBtnLoading('plan-btn', 'btn-label', 'plan-spin', true);
+
+  const payload = {
+    origin, destination: dest,
+    stops:         getStops(),
+    mode:          document.getElementById('mode').value,
+    traffic_model: document.getElementById('traffic_model').value,
+    avoid:         getAvoid(),
+  };
+  const dep = document.getElementById('departure_time').value;
+  if (dep) payload.departure_time = dep.length === 16 ? dep + ':00' : dep;
+
+  try {
+    const res  = await fetch('/plan', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    const data = await res.json();
+    if (!res.ok || data.error) { showErr(data.error || 'Routing failed.'); return; }
+
+    lastPlanData = data;
+    renderMap(data);
+    renderTimeline(data);
+    document.getElementById('compare-hint').style.display = 'block';
+  } catch(e) {
+    showErr('Cannot reach the API server on port 8000.');
+  } finally {
+    setBtnLoading('plan-btn', 'btn-label', 'plan-spin', false);
+  }
+}
+
+// ── Google Maps Render ────────────────────────────────────────
+function clearMap() {
+  markers.forEach(m => m.setMap(null)); markers = [];
+  polylines.forEach(p => p.setMap(null)); polylines = [];
+}
+
+function renderMap(data) {
+  clearMap();
+  if (!map) return;
+
+  const legs   = data.legs || [];
+  const bounds = new google.maps.LatLngBounds();
+
+  // Draw each leg as a colored polyline
+  legs.forEach((leg, i) => {
+    if (!leg.geometry || !leg.geometry.length) return;
+    const color = MODE_COLOR[leg.mode] || '#00ADB5';
+    const path  = leg.geometry.map(c => ({ lat: c[0], lng: c[1] }));
+    path.forEach(p => bounds.extend(p));
+
+    const poly = new google.maps.Polyline({
+      path, map,
+      strokeColor:   color,
+      strokeOpacity: 0.9,
+      strokeWeight:  5,
+      zIndex: 10,
+    });
+
+    // Animate drawing
+    animatePolyline(poly, path, color);
+
+    // Click → highlight timeline leg
+    poly.addListener('click', () => highlightLeg(i));
+    polylines.push(poly);
+  });
+
+  // Place markers
+  const allStops = [
+    { name: data.origin.name,      coord: [data.origin.lat,      data.origin.lon],      type: 'start' },
+    ...data.stops.map(s => ({ name: s.name, coord: [s.lat, s.lon], type: 'stop' })),
+    { name: data.destination.name, coord: [data.destination.lat, data.destination.lon], type: 'end'   },
+  ];
+
+  allStops.forEach(s => {
+    const pos = { lat: s.coord[0], lng: s.coord[1] };
+    bounds.extend(pos);
+    const marker = new google.maps.Marker({
+      position: pos, map,
+      title: s.name,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: s.type === 'start' ? 9 : s.type === 'end' ? 9 : 7,
+        fillColor:   s.type === 'start' ? '#51cf66' : s.type === 'end' ? '#ff6b6b' : '#F4A261',
+        fillOpacity: 1,
+        strokeColor: '#0b0b18',
+        strokeWeight: 2,
+      },
+    });
+    const info = new google.maps.InfoWindow({
+      content: `<div style="color:#111;font-size:13px;padding:4px 6px;"><b>${s.name}</b></div>`
+    });
+    marker.addListener('click', () => info.open(map, marker));
+    markers.push(marker);
+  });
+
+  map.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: 40 });
+}
+
+function animatePolyline(poly, fullPath, color) {
+  // Draw step by step
+  poly.setPath([]);
+  let i = 0;
+  const step = Math.max(1, Math.floor(fullPath.length / 60));
+  const timer = setInterval(() => {
+    i = Math.min(i + step, fullPath.length);
+    poly.setPath(fullPath.slice(0, i));
+    if (i >= fullPath.length) clearInterval(timer);
+  }, 16);
+}
+
+function highlightLeg(idx) {
+  // Scroll timeline to that leg connector
+  const el = document.getElementById(`tl-conn-${idx}`);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  // Flash the polyline
+  const poly = polylines[idx];
+  if (!poly) return;
+  const orig = poly.get('strokeOpacity');
+  poly.setOptions({ strokeOpacity: 0.2 });
+  setTimeout(() => poly.setOptions({ strokeOpacity: orig }), 200);
+  setTimeout(() => poly.setOptions({ strokeOpacity: 0.2 }), 400);
+  setTimeout(() => poly.setOptions({ strokeOpacity: orig }), 600);
+}
+
+// ── Timeline (Feature 2) ──────────────────────────────────────
+function stripHtml(s) {
+  const d = document.createElement('div'); d.innerHTML = s; return d.textContent;
+}
+
+function renderTimeline(data) {
+  document.getElementById('tl-title').textContent =
+    `${data.origin.name} → ${data.destination.name}`;
+  document.getElementById('tl-meta').textContent =
+    `Depart ${data.departure_time} · Arrive ${data.arrival_time} · ${data.total_duration_label} · ${data.total_distance_label}`;
+
+  const scroll = document.getElementById('tl-scroll');
+  scroll.innerHTML = '';
+
+  const allNodes = [
+    { name: data.origin.name, time: data.departure_time, type: 'start' },
+    ...data.stops.map((s, i) => ({
+      name: s.name,
+      time: data.legs[i] ? data.legs[i].arrival_time : '',
+      type: 'stop',
+    })),
+    { name: data.destination.name, time: data.arrival_time, type: 'end' },
+  ];
+
+  allNodes.forEach((node, i) => {
+    // Node dot
+    const nodeEl = document.createElement('div');
+    nodeEl.className = 'tl-node';
+    nodeEl.innerHTML = `
+      <div class="tl-dot ${node.type}"></div>
+      <div class="tl-label">${node.name}</div>
+      <div class="tl-time">${node.time}</div>
+    `;
+    scroll.appendChild(nodeEl);
+
+    // Connector (leg) between this node and next
+    if (i < data.legs.length) {
+      const leg = data.legs[i];
+      const color = MODE_COLOR[leg.mode] || '#00ADB5';
+      const lines = leg.transit_lines && leg.transit_lines.length
+        ? `<div class="tl-lines">🚌 ${leg.transit_lines.join(', ')}</div>` : '';
+      const stepsHtml = (leg.steps || []).map(s =>
+        `<div class="tl-step">${stripHtml(s.html_instructions)}</div>`
+      ).join('');
+
+      const conn = document.createElement('div');
+      conn.className = 'tl-connector'; conn.id = `tl-conn-${i}`;
+      conn.innerHTML = `
+        <div class="tl-line-wrap">
+          <div class="tl-line" style="background:${color}"></div>
+          <span class="tl-arrow">▶</span>
+          <div class="tl-line" style="background:${color}"></div>
+        </div>
+        <div class="tl-leg-info">
+          <div class="tl-mode-badge ${leg.mode}">${leg.mode}</div><br>
+          <span class="tl-dur">${leg.duration_label}</span>
+          <span class="tl-dist"> · ${leg.distance_label}</span>
+          ${lines}
+          ${stepsHtml ? `<div class="tl-steps-toggle" onclick="toggleSteps(this)">▶ ${leg.steps.length} steps</div>
+          <div class="tl-steps-drawer">${stepsHtml}</div>` : ''}
+          <button class="btn-leg-compare" id="leg-cmp-btn-${i}" onclick="compareLeg(${i})">⇄ Compare</button>
+        </div>
+      `;
+      scroll.appendChild(conn);
+    }
+  });
+
+  // Hooks bar from last leg
+  buildHooks(data.legs[data.legs.length - 1]);
+
+  document.getElementById('timeline-panel').style.display = 'block';
+}
+
+function toggleSteps(btn) {
+  const drawer = btn.nextElementSibling;
+  const open = drawer.style.display === 'block';
+  drawer.style.display = open ? 'none' : 'block';
+  btn.textContent = btn.textContent.replace(open ? '▼':'▶', open ? '▶':'▼');
+}
+
+function buildHooks(leg) {
+  if (!leg) return;
+  const bar = document.getElementById('hooks-bar');
+  bar.innerHTML = '';
+  const h = leg.integration_hooks;
+  if (h.esim?.activation_required)
+    bar.innerHTML += `<div class="hook-chip"><span class="dot dot-esim"></span>eSIM: ${h.esim.country_iso} · ${h.esim.carrier_hint || 'N/A'}</div>`;
+  if (h.ground_transport?.provider_hint)
+    bar.innerHTML += `<div class="hook-chip"><span class="dot dot-transport"></span>${h.ground_transport.provider_hint}</div>`;
+  if (h.accommodation?.anchor_coord)
+    bar.innerHTML += `<div class="hook-chip"><span class="dot dot-hotel"></span>Hotel search</div>`;
+  if (h.activities)
+    bar.innerHTML += `<div class="hook-chip"><span class="dot dot-act"></span>Activities</div>`;
+}
+
+// ── Per-leg Compare (Feature 3) ───────────────────────────────
+
+function getLegCoords(legIndex) {
+  // Build ordered list: origin, ...stops, destination
+  const d = lastPlanData;
+  const allPoints = [d.origin, ...d.stops, d.destination];
+  return { start: allPoints[legIndex], end: allPoints[legIndex + 1] };
+}
+
+async function compareLeg(legIndex) {
+  if (!lastPlanData) return;
+
+  // Toggle: clicking same leg again closes panel
+  if (activeLegIndex === legIndex && document.getElementById('compare-panel').style.display === 'block') {
+    closeCompare();
+    return;
+  }
+
+  // Mark the active button
+  document.querySelectorAll('.btn-leg-compare').forEach(b => b.classList.remove('active'));
+  const btn = document.getElementById(`leg-cmp-btn-${legIndex}`);
+  if (btn) { btn.classList.add('active'); btn.textContent = '⇄ Comparing…'; }
+
+  activeLegIndex = legIndex;
+  const panel = document.getElementById('compare-panel');
+  const cards = document.getElementById('compare-cards');
+  panel.style.display = 'block';
+  cards.innerHTML = `<div class="cmp-spin"><div class="spin spin-dark" style="display:block;width:24px;height:24px;border-width:3px"></div></div>`;
+
+  const leg    = lastPlanData.legs[legIndex];
+  const coords = getLegCoords(legIndex);
+
+  // Update panel title
+  document.getElementById('compare-panel-title').textContent =
+    `Leg ${legIndex + 1}: ${leg.from_name} → ${leg.to_name}`;
+  document.getElementById('compare-panel-sub').textContent =
+    `Current: ${leg.mode} · ${leg.duration_label} · ${leg.distance_label}`;
+
+  const payload = {
+    origin_lat: coords.start.lat, origin_lon: coords.start.lon,
+    dest_lat:   coords.end.lat,   dest_lon:   coords.end.lon,
+    avoid:      getAvoid(),
+  };
+  const dep = document.getElementById('departure_time').value;
+  if (dep) payload.departure_time = dep.length === 16 ? dep + ':00' : dep;
+
+  try {
+    const res  = await fetch('/compare', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    const data = await res.json();
+    if (data.error) {
+      cards.innerHTML = `<div style="color:var(--danger);font-size:13px;padding:10px;">${data.error}</div>`;
+      return;
+    }
+    renderCompareCards(data, legIndex, leg);
+  } catch(e) {
+    cards.innerHTML = `<div style="color:var(--danger);font-size:13px;padding:10px;">Failed to reach API.</div>`;
+  } finally {
+    if (btn) btn.textContent = '⇄ Compare';
+  }
+}
+
+function renderCompareCards(data, legIndex, currentLeg) {
+  lastCompareData = data;
+  const cards = document.getElementById('compare-cards');
+  cards.innerHTML = '';
+  const modes = data.modes_compared || [];
+
+  // Auto-switch map to recommended mode for this leg immediately
+  switchLegMode(data.recommended_mode, legIndex, data);
+
+  modes.forEach(mode => {
+    const result = data.results[mode];
+    if (!result) return;
+    const r = result.best_route;
+    const isRec = mode === data.recommended_mode;
+    const card = document.createElement('div');
+    card.className = 'cmp-card' + (isRec ? ' recommended' : '');
+    card.setAttribute('data-mode', mode);
+    card.innerHTML = `
+      ${isRec ? '<div class="cmp-rec-badge">✓ Recommended</div>' : ''}
+      <div class="cmp-mode ${mode.toUpperCase()}">${mode.toUpperCase()}</div>
+      <div class="cmp-dur">${fmtSeconds(r.total_duration_seconds)}</div>
+      <div class="cmp-dist">${fmtMeters(r.total_distance_meters)}</div>
+      <div class="cmp-score">Score: ${r.score.toFixed(2)}</div>
+      <div class="cmp-hint">Click to view on map</div>
+    `;
+    card.addEventListener('click', () => {
+      document.querySelectorAll('.cmp-card').forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+      switchLegMode(mode, legIndex, data);
+    });
+    cards.appendChild(card);
+  });
+}
+
+function switchToMode(mode, data) {
+  if (!data || !data.results[mode]) return;
+  activeMode = mode;
+  const result = data.results[mode];
+  const route  = result.best_route;
+
+  clearMap();
+  if (!map) return;
+
+  const bounds = new google.maps.LatLngBounds();
+  const color  = MODE_COLOR[mode.toUpperCase()] || '#00ADB5';
+
+  // Draw all segments of this mode's best route
+  (route.segments || []).forEach((seg, i) => {
+    if (!seg.geometry || !seg.geometry.length) return;
+    const segColor = MODE_COLOR[seg.travel_mode] || color;
+    const path = seg.geometry.map(c => ({ lat: c[0], lng: c[1] }));
+    path.forEach(p => bounds.extend(p));
+
+    const poly = new google.maps.Polyline({
+      path, map,
+      strokeColor:   segColor,
+      strokeOpacity: 0.92,
+      strokeWeight:  5,
+      zIndex: 10,
+    });
+    animatePolyline(poly, path, segColor);
+    polylines.push(poly);
+  });
+
+  // Origin + destination markers from the plan data
+  if (lastPlanData) {
+    const stops = [
+      { coord: [lastPlanData.origin.lat,      lastPlanData.origin.lon],      type: 'start', name: lastPlanData.origin.name },
+      ...lastPlanData.stops.map(s => ({ coord: [s.lat, s.lon], type: 'stop', name: s.name })),
+      { coord: [lastPlanData.destination.lat, lastPlanData.destination.lon], type: 'end',   name: lastPlanData.destination.name },
+    ];
+    stops.forEach(s => {
+      const pos = { lat: s.coord[0], lng: s.coord[1] };
+      bounds.extend(pos);
+      const marker = new google.maps.Marker({
+        position: pos, map, title: s.name,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 9,
+          fillColor:   s.type === 'start' ? '#51cf66' : s.type === 'end' ? '#ff6b6b' : '#F4A261',
+          fillOpacity: 1,
+          strokeColor: '#0b0b18',
+          strokeWeight: 2,
+        },
+      });
+      markers.push(marker);
+    });
+  }
+
+  map.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: 40 });
+
+  // Update timeline to show this mode's leg breakdown
+  updateTimelineForMode(mode, data);
+}
+
+function updateTimelineForMode(mode, data) {
+  if (!lastPlanData) return;
+  const result = data.results[mode];
+  if (!result) return;
+
+  const route = result.best_route;
+  const title = document.getElementById('tl-title');
+  const meta  = document.getElementById('tl-meta');
+  title.textContent = `${lastPlanData.origin.name} → ${lastPlanData.destination.name} [${mode.toUpperCase()}]`;
+
+  const dur  = fmtSeconds(route.total_duration_seconds);
+  const dist = fmtMeters(route.total_distance_meters);
+  meta.textContent = `${mode.toUpperCase()} · ${dur} · ${dist} · Score: ${route.score.toFixed(2)}`;
+
+  // Rebuild timeline scroll with this mode's segments
+  const scroll = document.getElementById('tl-scroll');
+  scroll.innerHTML = '';
+
+  const segs = route.segments || [];
+  if (!segs.length) return;
+
+  // Build from segments directly
+  segs.forEach((seg, i) => {
+    // Node at start of segment
+    const nodeEl = document.createElement('div');
+    nodeEl.className = 'tl-node';
+    const isFirst = i === 0;
+    const depTime = (seg.departure_time || '').substring(0, 5);
+    nodeEl.innerHTML = `
+      <div class="tl-dot ${isFirst ? 'start' : 'stop'}"></div>
+      <div class="tl-label" style="max-width:100px">${isFirst ? lastPlanData.origin.name : (lastPlanData.stops[i-1]?.name || `Stop ${i}`)}</div>
+      <div class="tl-time">${depTime}</div>
+    `;
+    scroll.appendChild(nodeEl);
+
+    // Connector
+    const segColor = MODE_COLOR[seg.travel_mode] || MODE_COLOR[mode.toUpperCase()] || '#00ADB5';
+    const stepsHtml = (seg.steps || []).map(s =>
+      `<div class="tl-step">${stripHtml(s.html_instructions)}</div>`
+    ).join('');
+    const dur = fmtSeconds(seg.duration_seconds);
+    const dist = fmtMeters(seg.distance_meters);
+
+    const conn = document.createElement('div');
+    conn.className = 'tl-connector'; conn.id = `tl-conn-${i}`;
+    conn.innerHTML = `
+      <div class="tl-line-wrap">
+        <div class="tl-line" style="background:${segColor}"></div>
+        <span class="tl-arrow">▶</span>
+        <div class="tl-line" style="background:${segColor}"></div>
+      </div>
+      <div class="tl-leg-info">
+        <div class="tl-mode-badge ${seg.travel_mode}">${seg.travel_mode}</div><br>
+        <span class="tl-dur">${dur}</span>
+        <span class="tl-dist"> · ${dist}</span>
+        ${stepsHtml ? `<div class="tl-steps-toggle" onclick="toggleSteps(this)">▶ ${seg.steps.length} steps</div>
+        <div class="tl-steps-drawer">${stepsHtml}</div>` : ''}
+      </div>
+    `;
+    scroll.appendChild(conn);
+  });
+
+  // Final destination node
+  const lastSeg = segs[segs.length - 1];
+  const arrTime = (lastSeg.arrival_time || '').substring(0, 5);
+  const endNode = document.createElement('div');
+  endNode.className = 'tl-node';
+  endNode.innerHTML = `
+    <div class="tl-dot end"></div>
+    <div class="tl-label" style="max-width:100px">${lastPlanData.destination.name}</div>
+    <div class="tl-time">${arrTime}</div>
+  `;
+  scroll.appendChild(endNode);
+}
+
+function switchLegMode(mode, legIndex, data) {
+  if (!data || !data.results[mode]) return;
+  activeMode = mode;
+
+  const result = data.results[mode];
+  const route  = result.best_route;
+  const color  = MODE_COLOR[mode.toUpperCase()] || '#00ADB5';
+
+  // Replace only this leg's polyline — dim others slightly
+  polylines.forEach((p, i) => {
+    if (i === legIndex) {
+      p.setMap(null); // remove old leg polyline
+    } else {
+      p.setOptions({ strokeOpacity: 0.35 }); // dim other legs
+    }
+  });
+
+  // Draw new polyline for this leg in selected mode's color
+  const geom = route.geometry || [];
+  if (geom.length) {
+    const path = geom.map(c => ({ lat: c[0], lng: c[1] }));
+    const newPoly = new google.maps.Polyline({
+      path, map,
+      strokeColor:   color,
+      strokeOpacity: 0.95,
+      strokeWeight:  6,
+      zIndex: 20,
+    });
+    animatePolyline(newPoly, path, color);
+    polylines[legIndex] = newPoly;
+
+    // Fit map to this leg
+    const bounds = new google.maps.LatLngBounds();
+    path.forEach(p => bounds.extend(p));
+    map.fitBounds(bounds, { top: 60, right: 60, bottom: 200, left: 60 });
+  }
+
+  // Update the leg connector badge in the timeline
+  const badge = document.getElementById(`tl-conn-${legIndex}`);
+  if (badge) {
+    const modeBadge = badge.querySelector('.tl-mode-badge');
+    if (modeBadge) {
+      modeBadge.className = `tl-mode-badge ${mode.toUpperCase()}`;
+      modeBadge.textContent = mode.toUpperCase();
+    }
+    const durEl = badge.querySelector('.tl-dur');
+    if (durEl) durEl.textContent = fmtSeconds(route.total_duration_seconds);
+    const distEl = badge.querySelector('.tl-dist');
+    if (distEl) distEl.textContent = ` · ${fmtMeters(route.total_distance_meters)}`;
+  }
+}
+
+function closeCompare() {
+  document.getElementById('compare-panel').style.display = 'none';
+  activeLegIndex = null;
+  // Remove active button highlight
+  document.querySelectorAll('.btn-leg-compare').forEach(b => b.classList.remove('active'));
+  // Restore all polylines to full opacity
+  polylines.forEach(p => { if (p) p.setOptions({ strokeOpacity: 0.9 }); });
+}
+
+// ── Helpers ───────────────────────────────────────────────────
+function fmtSeconds(s) {
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s/60)} min`;
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60);
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+function fmtMeters(m) { return m >= 1000 ? `${(m/1000).toFixed(1)} km` : `${m} m`; }
+
+function setBtnLoading(btnId, labelId, spinId, on) {
+  document.getElementById(btnId).disabled  = on;
+  document.getElementById(labelId).style.display = on ? 'none' : '';
+  document.getElementById(spinId).style.display  = on ? 'block' : 'none';
+}
+function showErr(msg) { const b = document.getElementById('err-box'); b.textContent = msg; b.style.display = 'block'; }
+function clearErr()   { document.getElementById('err-box').style.display = 'none'; }
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && ['INPUT','SELECT'].includes(document.activeElement.tagName)) planTrip();
+});
+
+// ── Dark map style ────────────────────────────────────────────
+function darkMapStyle() {
+  return [
+    { elementType:'geometry',   stylers:[{color:'#0b0b18'}] },
+    { elementType:'labels.text.stroke', stylers:[{color:'#0b0b18'}] },
+    { elementType:'labels.text.fill',   stylers:[{color:'#555577'}] },
+    { featureType:'road',       elementType:'geometry',     stylers:[{color:'#1a1a2e'}] },
+    { featureType:'road',       elementType:'geometry.stroke', stylers:[{color:'#212130'}] },
+    { featureType:'road',       elementType:'labels.text.fill', stylers:[{color:'#4a4a6a'}] },
+    { featureType:'road.highway', elementType:'geometry',   stylers:[{color:'#1e1e38'}] },
+    { featureType:'road.highway', elementType:'geometry.stroke', stylers:[{color:'#2a2a48'}] },
+    { featureType:'road.highway', elementType:'labels.text.fill', stylers:[{color:'#6060a0'}] },
+    { featureType:'water',      elementType:'geometry',     stylers:[{color:'#080818'}] },
+    { featureType:'water',      elementType:'labels.text.fill', stylers:[{color:'#1a1a38'}] },
+    { featureType:'poi',        elementType:'geometry',     stylers:[{color:'#0d0d20'}] },
+    { featureType:'poi',        elementType:'labels.text.fill', stylers:[{color:'#3a3a5a'}] },
+    { featureType:'transit',    elementType:'geometry',     stylers:[{color:'#111128'}] },
+    { featureType:'transit.station', elementType:'labels.text.fill', stylers:[{color:'#4a4a6a'}] },
+    { featureType:'administrative', elementType:'geometry.stroke', stylers:[{color:'#1a1a38'}] },
+    { featureType:'administrative.country', elementType:'labels.text.fill', stylers:[{color:'#444464'}] },
+    { featureType:'landscape',  elementType:'geometry',     stylers:[{color:'#0d0d1e'}] },
+  ];
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import type { TripPlanResponse, LegDescription, LegOverride, StepResult } from "@/types";
 import HooksBar from "./HooksBar";
 
@@ -29,16 +29,31 @@ function stripHtml(s: string): string {
 // ── Expandable steps drawer ────────────────────────────────────
 function StepsToggle({ steps }: { steps: StepResult[] }) {
   const [open, setOpen] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+
+  function toggle() {
+    if (!open && btnRef.current) {
+      const r = btnRef.current.getBoundingClientRect();
+      setPos({ top: r.bottom + 4, left: r.left });
+    }
+    setOpen(o => !o);
+  }
+
   return (
     <div className="relative">
       <button
-        onClick={() => setOpen(o => !o)}
+        ref={btnRef}
+        onClick={toggle}
         className="text-[10px] text-[#444] hover:text-[#00ADB5] transition-colors mt-1 block"
       >
         {open ? "▼" : "▶"} {steps.length} steps
       </button>
       {open && (
-        <div className="absolute top-full left-1/2 -translate-x-1/2 bg-[#16162a] border border-[#1e1e38] rounded-[7px] p-2.5 min-w-[220px] max-h-[180px] overflow-y-auto z-50 shadow-[0_8px_24px_rgba(0,0,0,0.5)] mt-1.5">
+        <div
+          className="fixed bg-[#16162a] border border-[#1e1e38] rounded-[7px] p-2.5 w-[240px] max-h-[180px] overflow-y-auto z-[9999] shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
+          style={{ top: pos.top, left: pos.left }}
+        >
           {steps.map((step, i) => (
             <div
               key={i}
@@ -115,6 +130,12 @@ function LegConnector({ leg, legIndex, override, isActive, onCompare }: Connecto
         >
           ⇄ {isActive ? "Comparing…" : "Compare"}
         </button>
+
+        {leg.integration_hooks && (
+          <div className="mt-1">
+            <HooksBar hooks={leg.integration_hooks} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -138,8 +159,6 @@ export default function Timeline({ planData, legOverrides, activeLegIndex, onCom
     })),
     { name: planData.destination.name, time: planData.arrival_time,  type: "end"   as const },
   ];
-
-  const lastLeg = planData.legs[planData.legs.length - 1];
 
   return (
     <div className="bg-[#12121f] border-t border-[#1e1e38] flex-shrink-0">
@@ -188,8 +207,6 @@ export default function Timeline({ planData, legOverrides, activeLegIndex, onCom
         ))}
       </div>
 
-      {/* Integration hooks bar */}
-      {lastLeg && <HooksBar hooks={lastLeg.integration_hooks} />}
     </div>
   );
 }

@@ -49,7 +49,11 @@ def _resolve_ground_transport_hint(travel_mode: str, distance_meters: int, count
 def build_segment_hooks(segment: dict, country_iso: str) -> dict:
     """Builds IntegrationHooks for a single route segment."""
     start_coord = segment.get("start_coord", [0, 0])
-    travel_mode = segment.get("steps", [{}])[0].get("travel_mode", "TRANSIT") if segment.get("steps") else "TRANSIT"
+    travel_mode = (
+        segment.get("travel_mode")
+        or (segment.get("steps") or [{}])[0].get("travel_mode")
+        or "DRIVING"
+    )
     distance = segment.get("distance_meters", 0)
 
     transport = _resolve_ground_transport_hint(travel_mode, distance, country_iso)
